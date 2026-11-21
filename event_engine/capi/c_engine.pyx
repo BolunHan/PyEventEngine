@@ -2,7 +2,7 @@ from threading import Thread
 
 from cpython.datetime cimport timedelta
 from cpython.object cimport PyObject
-from cpython.ref cimport Py_INCREF, Py_XDECREF, Py_XINCREF
+from cpython.ref cimport Py_INCREF, Py_XDECREF
 from cpython.time cimport perf_counter
 from cpython.unicode cimport PyUnicode_FromStringAndSize
 
@@ -161,7 +161,6 @@ cdef class EventEngine:
         if ret_code == bytemap_ret_code.BYTEMAP_ERR_NOT_FOUND:
             raise KeyError(f'No EventHook registered for {topic.value}')
         event_hook = <EventHook> hook_ptr
-        Py_XINCREF(hook_ptr)
         return event_hook
 
     cdef inline void c_register_hook(self, EventHook hook):
@@ -291,7 +290,6 @@ cdef class EventEngine:
         cdef int ret_code = c_bytemap_get(self.exact_topic_hooks, topic_ptr.key, topic_ptr.key_len, <void**> &hook_ptr)
         if hook_ptr:
             event_hook = <EventHook> hook_ptr
-            Py_XINCREF(hook_ptr)
             out.append(event_hook)
 
         cdef bytemap_entry* entry = self.generic_topic_hooks.first
@@ -304,7 +302,6 @@ cdef class EventEngine:
             event_hook = <EventHook> hook_ptr
             is_matched = c_topic_match_bool(event_hook.topic.header, topic_ptr)
             if is_matched:
-                Py_XINCREF(hook_ptr)
                 out.append(event_hook)
             entry = entry.next
         return out
@@ -430,7 +427,6 @@ cdef class EventEngine:
                 topic_str = PyUnicode_FromStringAndSize(entry.key, entry.key_length)
                 event_hook = <EventHook> <PyObject*> c_bytemap_entry_value(entry)
                 entry = entry.next
-                Py_XINCREF(<PyObject*> event_hook)
                 out[Topic(topic_str)] = event_hook
             return out
 
@@ -444,7 +440,6 @@ cdef class EventEngine:
                 topic_str = PyUnicode_FromStringAndSize(entry.key, entry.key_length)
                 event_hook = <EventHook> <PyObject*> c_bytemap_entry_value(entry)
                 entry = entry.next
-                Py_XINCREF(<PyObject*> event_hook)
                 out[Topic(topic_str)] = event_hook
             return out
 

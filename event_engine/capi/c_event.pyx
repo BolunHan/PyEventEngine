@@ -58,7 +58,6 @@ cdef class MessagePayload:
             cdef evt_py_payload* py_payload = <evt_py_payload*> self.header.args
             cdef PyObject* py_topic = <PyObject*> py_payload.py_topic
             if py_topic:
-                Py_XINCREF(py_topic)
                 return <Topic> py_topic
             cdef evt_topic* topic = self.header.topic
             if topic:
@@ -74,7 +73,6 @@ cdef class MessagePayload:
             cdef evt_py_payload* py_payload = <evt_py_payload*> self.header.args
             cdef PyObject* py_args = py_payload.py_args
             if py_args:
-                Py_XINCREF(py_args)
                 return <tuple> py_args
             return None
 
@@ -87,7 +85,6 @@ cdef class MessagePayload:
             cdef evt_py_payload* py_payload = <evt_py_payload*> self.header.args
             cdef PyObject* py_kwargs = py_payload.py_kwargs
             if py_kwargs:
-                Py_XINCREF(py_kwargs)
                 return <dict> py_kwargs
             return None
 
@@ -100,7 +97,6 @@ cdef class MessagePayload:
             cdef evt_py_payload* py_payload = <evt_py_payload*> self.header.args
             cdef PyObject* py_kwargs_aggregated = py_payload.py_kwargs_aggregated
             if py_kwargs_aggregated:
-                Py_XINCREF(py_kwargs_aggregated)
                 return <dict> py_kwargs_aggregated
             return None
 
@@ -335,8 +331,6 @@ cdef class EventHook:
                     idx=curr.idx,
                     with_topic=curr.with_topic
                 ))
-                Py_XINCREF(curr.fn)
-                Py_XINCREF(curr.logger)
                 curr = curr.next
             return out
 

@@ -6,7 +6,7 @@ from cpython.ref cimport Py_INCREF, Py_XDECREF
 from cpython.time cimport perf_counter
 from cpython.unicode cimport PyUnicode_FromStringAndSize
 
-from cbase.bytemap.c_bytemap cimport bytemap, bytemap_entry, bytemap_ret_code, c_bytemap_clear, c_bytemap_entry_value, c_bytemap_free, c_bytemap_get, c_bytemap_new, c_bytemap_pop, c_bytemap_set
+from cbase.bytemap.c_bytemap cimport bytemap_entry, bytemap_ret_code, c_bytemap_clear, c_bytemap_entry_value, c_bytemap_free, c_bytemap_get, c_bytemap_new, c_bytemap_pop, c_bytemap_set_ptr
 
 from event_engine.base import LOGGER
 from event_engine.base.c_allocator_protocol cimport EE_HEAP_ALLOCATOR
@@ -28,13 +28,13 @@ cdef class EventEngine:
         if not self.mq:
             raise MemoryError(f'Failed to allocate MessageQueue for {self.__class__.__name__}.')
 
-        self.exact_topic_hooks = c_bytemap_new(0, NULL)
+        self.exact_topic_hooks = c_bytemap_new(0, sizeof(void*), NULL)
         if not self.exact_topic_hooks:
             c_mq_free(self.mq)
             self.mq = NULL
             raise MemoryError(f'Failed to allocate exact_topic_hooks for {self.__class__.__name__}.')
 
-        self.generic_topic_hooks = c_bytemap_new(0, NULL)
+        self.generic_topic_hooks = c_bytemap_new(0, sizeof(void*), NULL)
         if not self.generic_topic_hooks:
             c_mq_free(self.mq)
             c_bytemap_free(self.exact_topic_hooks)
@@ -127,7 +127,7 @@ cdef class EventEngine:
         cdef PyObject* hook_ptr = NULL
         cdef EventHook event_hook
 
-        cdef int ret_code = c_bytemap_get(self.exact_topic_hooks, msg_topic.key, msg_topic.key_len, <void**> &hook_ptr)
+        cdef int ret_code = c_bytemap_get(self.exact_topic_hooks, msg_topic.key, msg_topic.key_len, <char*> (&hook_ptr), NULL)
         if hook_ptr:
             event_hook = <EventHook> hook_ptr
             c_evt_hook_invoke(event_hook.header, msg)
@@ -157,7 +157,7 @@ cdef class EventEngine:
         else:
             hook_map = self.generic_topic_hooks
 
-        cdef int ret_code = c_bytemap_get(hook_map, topic_ptr.key, topic_ptr.key_len, <void**> &hook_ptr)
+        cdef int ret_code = c_bytemap_get(hook_map, topic_ptr.key, topic_ptr.key_len, <char*> (&hook_ptr), NULL)
         if ret_code == bytemap_ret_code.BYTEMAP_ERR_NOT_FOUND:
             raise KeyError(f'No EventHook registered for {topic.value}')
         event_hook = <EventHook> hook_ptr
@@ -173,10 +173,10 @@ cdef class EventEngine:
         else:
             hook_map = self.generic_topic_hooks
 
-        cdef int ret_code = c_bytemap_get(hook_map, topic_ptr.key, topic_ptr.key_len, <void**> &existing_hook_ptr)
+        cdef int ret_code = c_bytemap_get(hook_map, topic_ptr.key, topic_ptr.key_len, <char*> (&existing_hook_ptr), NULL)
         if existing_hook_ptr and existing_hook_ptr != <PyObject*> hook:
             raise KeyError(f'Another EventHook already registered for {hook.topic.value}')
-        ret_code = c_bytemap_set(hook_map, topic_ptr.key, topic_ptr.key_len, <void*> <PyObject*> hook, NULL)
+        ret_code = c_bytemap_set_ptr(hook_map, topic_ptr.key, topic_ptr.key_len, <void*> <PyObject*> hook, 0, NULL)
         Py_INCREF(hook)
 
     cdef inline EventHook c_unregister_hook(self, Topic topic):
@@ -188,7 +188,7 @@ cdef class EventEngine:
             hook_map = self.exact_topic_hooks
         else:
             hook_map = self.generic_topic_hooks
-        cdef int ret_code = c_bytemap_pop(hook_map, <char*> topic_ptr.key, topic_ptr.key_len, <void**> &existing_hook_ptr)
+        cdef int ret_code = c_bytemap_pop(hook_map, <char*> topic_ptr.key, topic_ptr.key_len, 0, <char*> (&existing_hook_ptr), NULL)
         if not existing_hook_ptr:
             raise KeyError(f'No EventHook registered for {topic.value}')
         cdef EventHook hook = <EventHook> existing_hook_ptr
@@ -206,10 +206,10 @@ cdef class EventEngine:
         else:
             hook_map = self.generic_topic_hooks
 
-        cdef int ret_code = c_bytemap_get(hook_map, topic_ptr.key, topic_ptr.key_len, <void**> &hook_ptr)
+        cdef int ret_code = c_bytemap_get(hook_map, topic_ptr.key, topic_ptr.key_len, <char*> (&hook_ptr), NULL)
         if ret_code == bytemap_ret_code.BYTEMAP_ERR_NOT_FOUND:
             event_hook = EventHook(topic, self.logger)
-            c_bytemap_set(hook_map, topic_ptr.key, topic_ptr.key_len, <void*> <PyObject*> event_hook, NULL)
+            c_bytemap_set_ptr(hook_map, topic_ptr.key, topic_ptr.key_len, <void*> <PyObject*> event_hook, 0, NULL)
             Py_INCREF(event_hook)
         elif not hook_ptr:
             raise BufferError(f'Corrected buffer, invalid registered event hook.')
@@ -228,14 +228,14 @@ cdef class EventEngine:
         else:
             hook_map = self.generic_topic_hooks
 
-        cdef int ret_code = c_bytemap_get(hook_map, topic_ptr.key, topic_ptr.key_len, <void**> &hook_ptr)
+        cdef int ret_code = c_bytemap_get(hook_map, topic_ptr.key, topic_ptr.key_len, <char*> (&hook_ptr), NULL)
         if ret_code == bytemap_ret_code.BYTEMAP_ERR_NOT_FOUND:
             LOGGER.error(f'No EventHook registered for "{topic.value}"')
             return
         event_hook = <EventHook> hook_ptr
         event_hook.remove_handler(py_callable)
         if len(event_hook) == 0:
-            c_bytemap_pop(hook_map, topic_ptr.key, topic_ptr.key_len, NULL)
+            c_bytemap_pop(hook_map, topic_ptr.key, topic_ptr.key_len, 0, NULL, NULL)
             Py_XDECREF(<PyObject*> event_hook)
 
     cdef inline void c_clear(self):
@@ -287,7 +287,7 @@ cdef class EventEngine:
         cdef PyObject* hook_ptr = NULL
         cdef EventHook event_hook
 
-        cdef int ret_code = c_bytemap_get(self.exact_topic_hooks, topic_ptr.key, topic_ptr.key_len, <void**> &hook_ptr)
+        cdef int ret_code = c_bytemap_get(self.exact_topic_hooks, topic_ptr.key, topic_ptr.key_len, <char*> (&hook_ptr), NULL)
         if hook_ptr:
             event_hook = <EventHook> hook_ptr
             out.append(event_hook)

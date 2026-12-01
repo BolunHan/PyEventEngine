@@ -64,6 +64,8 @@ cdef extern from "event_engine/capi/c_engine_gil.h":
 
 
 cdef class EventHookMap(BoundByteMap):
+    cdef void* _ws_ptr
+
     @staticmethod
     cdef EventHookMap c_from_header(bytemap* header, bint owner=?)
 

@@ -271,7 +271,7 @@ cdef class TopicPartPattern(TopicPart):
 cdef allocator_protocol* TOPIC_ALLOCATOR = EE_DEFAULT_ALLOCATOR
 
 # Module init: set up the global internal map using the default allocator
-GLOBAL_INTERNAL_MAP = c_bytemap_new(0, EE_DEFAULT_ALLOCATOR)
+GLOBAL_INTERNAL_MAP = c_bytemap_new(0, sizeof(void*), EE_DEFAULT_ALLOCATOR)
 
 
 cpdef Topic get_internal_topic(str key, bint owner=False):
@@ -282,7 +282,7 @@ cpdef Topic get_internal_topic(str key, bint owner=False):
     cdef Py_ssize_t key_length
     cdef const char* key_ptr = PyUnicode_AsUTF8AndSize(key, &key_length)
     cdef evt_topic* topic = NULL
-    cdef int ret_code = c_bytemap_get(GLOBAL_INTERNAL_MAP, key_ptr, key_length, <void**> &topic)
+    cdef int ret_code = c_bytemap_get(GLOBAL_INTERNAL_MAP, key_ptr, key_length, <char*> (&topic), NULL)
     if topic is NULL:
         return None
     return Topic.c_from_header(topic, owner)
@@ -800,5 +800,5 @@ cdef class TopicTestToolkit:
         cdef Py_ssize_t key_length
         cdef const char* key_ptr = PyUnicode_AsUTF8AndSize(key, &key_length)
         cdef evt_topic* topic = NULL
-        cdef int ret_code = c_bytemap_get(GLOBAL_INTERNAL_MAP, key_ptr, key_length, <void**> &topic)
+        cdef int ret_code = c_bytemap_get(GLOBAL_INTERNAL_MAP, key_ptr, key_length, <char*> (&topic), NULL)
         return topic != NULL

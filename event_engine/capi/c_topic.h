@@ -251,7 +251,7 @@ static inline bool c_topic_match_bool(evt_topic* topic_a, evt_topic* topic_b);
 // --- Implementations ---
 
 static inline bytemap* c_get_global_internal_map(allocator_protocol* allocator) {
-    if (!GLOBAL_INTERNAL_MAP) GLOBAL_INTERNAL_MAP = c_bytemap_new(0, allocator);
+    if (!GLOBAL_INTERNAL_MAP) GLOBAL_INTERNAL_MAP = c_bytemap_new(0, sizeof(void*), allocator);
     return GLOBAL_INTERNAL_MAP;
 }
 
@@ -262,7 +262,7 @@ static inline evt_topic* c_topic_new(const char* key, size_t key_len, allocator_
 
     if (key && GLOBAL_INTERNAL_MAP) {
         evt_topic* internalized = NULL;
-        if (c_bytemap_get(GLOBAL_INTERNAL_MAP, key, key_len, (void**) &internalized) == BYTEMAP_OK) return internalized;
+        if (c_bytemap_get(GLOBAL_INTERNAL_MAP, key, key_len, (char*) (&internalized), NULL) == BYTEMAP_OK) return internalized;
     }
 
     evt_topic* topic = (evt_topic*) c_ap_alloc(sizeof(evt_topic), allocator);
@@ -334,8 +334,8 @@ static inline void c_topic_clear(evt_topic* topic) {
     if (GLOBAL_INTERNAL_MAP) {
         // Note: c_bytemap_pop will also free the key string from the map.
         evt_topic* internalized = NULL;
-        if (c_bytemap_get(GLOBAL_INTERNAL_MAP, topic->key, topic->key_len, (void**) &internalized) == BYTEMAP_OK && internalized == topic) {
-            c_bytemap_pop(GLOBAL_INTERNAL_MAP, topic->key, topic->key_len, NULL);
+        if (c_bytemap_get(GLOBAL_INTERNAL_MAP, topic->key, topic->key_len, (char*) (&internalized), NULL) == BYTEMAP_OK && internalized == topic) {
+            c_bytemap_pop(GLOBAL_INTERNAL_MAP, topic->key, topic->key_len, 0, NULL, NULL);
         }
     }
 
@@ -366,9 +366,9 @@ static inline int c_topic_internalize(evt_topic* topic, const char* key, size_t 
     // Step 2: Deregister previous key if any
     if (topic->key) {
         evt_topic* existing = NULL;
-        c_bytemap_get(GLOBAL_INTERNAL_MAP, topic->key, topic->key_len, (void**) &existing);
+        c_bytemap_get(GLOBAL_INTERNAL_MAP, topic->key, topic->key_len, (char*) (&existing), NULL);
         if (existing == topic) {
-            c_bytemap_pop(GLOBAL_INTERNAL_MAP, topic->key, topic->key_len, NULL);
+            c_bytemap_pop(GLOBAL_INTERNAL_MAP, topic->key, topic->key_len, 0, NULL, NULL);
         }
         // To avoid dangling pointers on c_bytemap_set failed, clear previous key info.
         topic->key = NULL;
@@ -378,7 +378,7 @@ static inline int c_topic_internalize(evt_topic* topic, const char* key, size_t 
 
     // Step 3: Register topic
     bytemap_entry* entry = NULL;
-    if (c_bytemap_set(GLOBAL_INTERNAL_MAP, key, key_len, (void*) topic, &entry) != BYTEMAP_OK) goto exit;
+    if (c_bytemap_set_ptr(GLOBAL_INTERNAL_MAP, key, key_len, (void*) topic, 0, &entry) != BYTEMAP_OK) goto exit;
 
     // Step 3: Log the internalized key
     topic->key = (char*) entry->key;

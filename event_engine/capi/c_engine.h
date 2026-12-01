@@ -148,13 +148,13 @@ static inline int c_evt_engine_init(evt_engine* engine, allocator_protocol* allo
     engine->mq = c_mq_new(DEFAULT_MQ_CAPACITY, NULL, allocator);
     if (!engine->mq) goto oom;
 
-    engine->exact_topic_hooks = c_bytemap_new(0, allocator);
+    engine->exact_topic_hooks = c_bytemap_new(0, sizeof(void*), allocator);
     if (!engine->exact_topic_hooks) goto oom;
 
-    engine->generic_topic_hooks = c_bytemap_new(0, allocator);
+    engine->generic_topic_hooks = c_bytemap_new(0, sizeof(void*), allocator);
     if (!engine->generic_topic_hooks) goto oom;
 
-    engine->timer_topics = c_bytemap_new(0, allocator);
+    engine->timer_topics = c_bytemap_new(0, sizeof(void*), allocator);
     if (!engine->timer_topics) goto oom;
 
     atomic_init(&engine->active, false);
@@ -363,7 +363,7 @@ static inline int c_evt_engine_register_timer(evt_engine* engine, evt_topic* top
     // Filter out already-registered timer topics (prevents payload override
     // and double firing for the same topic).
     evt_engine_timer_ctx* ctx = NULL;
-    c_bytemap_get(engine->timer_topics, topic->key, topic->key_len, (void**) &ctx);
+    c_bytemap_get(engine->timer_topics, topic->key, topic->key_len, (char*) (&ctx), NULL);
     if (ctx) return EVT_RET_ERR_DUPLICATE;
 
     allocator_protocol* allocator = c_ap_protocol_from_ptr(engine);
@@ -412,7 +412,7 @@ static inline int c_evt_engine_register_timer(evt_engine* engine, evt_topic* top
     ctx->n_task += 1;
 
     // Publish the topic -> ctx entry; roll back the task on registry failure
-    if (c_bytemap_set(engine->timer_topics, topic->key, topic->key_len, (void*) ctx, NULL) != BYTEMAP_OK) {
+    if (c_bytemap_set_ptr(engine->timer_topics, topic->key, topic->key_len, (void*) ctx, 0, NULL) != BYTEMAP_OK) {
         ctx->n_task -= 1;
         if (ctx_is_new) {
             if (ctx->task) c_ap_free(ctx->task);
@@ -444,7 +444,7 @@ static inline int c_evt_engine_unregister_timer(evt_engine* engine, evt_topic* t
     if (!engine || !topic) return EVT_RET_ERR_INVALID_INPUT;
 
     evt_engine_timer_ctx* ctx = NULL;
-    if (c_bytemap_get(engine->timer_topics, topic->key, topic->key_len, (void**) &ctx) != BYTEMAP_OK || !ctx) {
+    if (c_bytemap_get(engine->timer_topics, topic->key, topic->key_len, (char*) (&ctx), NULL) != BYTEMAP_OK || !ctx) {
         return EVT_RET_ERR_NOT_FOUND;
     }
 
@@ -470,7 +470,7 @@ static inline int c_evt_engine_unregister_timer(evt_engine* engine, evt_topic* t
     ctx->n_task -= 1;
     engine->n_timer -= 1;
 
-    c_bytemap_pop(engine->timer_topics, topic->key, topic->key_len, NULL);
+    c_bytemap_pop(engine->timer_topics, topic->key, topic->key_len, 0, NULL, NULL);
 
     if (ctx->n_task == 0) {
         c_evt_engine_timer_unlink(engine, ctx);
@@ -565,7 +565,7 @@ static inline void c_evt_engine_trigger(evt_engine* engine, evt_message_payload*
 
     // Step 1: Match exact_topic_hooks
     evt_hook* hook = NULL;
-    c_bytemap_get(engine->exact_topic_hooks, msg_topic->key, msg_topic->key_len, (void**) &hook);
+    c_bytemap_get(engine->exact_topic_hooks, msg_topic->key, msg_topic->key_len, (char*) (&hook), NULL);
     if (hook) c_evt_hook_invoke(hook, msg);
 
     // Step 2: Match generic_topic_hooks
@@ -629,10 +629,10 @@ static inline int c_evt_engine_register_hook(evt_engine* engine, evt_hook* hook)
 
     // Reject duplicate registration for the same topic
     evt_hook* existing = NULL;
-    c_bytemap_get(map, topic->key, topic->key_len, (void**) &existing);
+    c_bytemap_get(map, topic->key, topic->key_len, (char*) (&existing), NULL);
     if (existing && existing != hook) return EVT_RET_ERR_DUPLICATE;
 
-    int ret_code = c_bytemap_set(map, topic->key, topic->key_len, (void*) hook, NULL);
+    int ret_code = c_bytemap_set_ptr(map, topic->key, topic->key_len, (void*) hook, 0, NULL);
     return ret_code == BYTEMAP_OK ? EVT_RET_OK : EVT_RET_ERR_OOM;
 }
 
@@ -642,7 +642,7 @@ static inline int c_evt_engine_unregister_hook(evt_engine* engine, evt_topic* to
     bytemap* map = topic->is_exact ? engine->exact_topic_hooks : engine->generic_topic_hooks;
 
     *out_hook = NULL;
-    c_bytemap_pop(map, topic->key, topic->key_len, (void**) out_hook);
+    c_bytemap_pop(map, topic->key, topic->key_len, 0, (char*) (out_hook), NULL);
     if (!*out_hook) return EVT_RET_ERR_NOT_FOUND;
     return EVT_RET_OK;
 }
@@ -654,12 +654,12 @@ static inline int c_evt_engine_register_handler(evt_engine* engine, evt_topic* t
 
     // Fetch or create the hook for the topic
     evt_hook* hook = NULL;
-    int       ret_code = c_bytemap_get(map, topic->key, topic->key_len, (void**) &hook);
+    int       ret_code = c_bytemap_get(map, topic->key, topic->key_len, (char*) (&hook), NULL);
     if (ret_code == BYTEMAP_ERR_NOT_FOUND) {
         allocator_protocol* allocator = c_ap_protocol_from_ptr(engine);
         hook = c_evt_hook_new(topic, allocator);
         if (!hook) return EVT_RET_ERR_OOM;
-        if (c_bytemap_set(map, topic->key, topic->key_len, (void*) hook, NULL) != BYTEMAP_OK) {
+        if (c_bytemap_set_ptr(map, topic->key, topic->key_len, (void*) hook, 0, NULL) != BYTEMAP_OK) {
             c_evt_hook_free(hook);
             return EVT_RET_ERR_OOM;
         }
@@ -677,7 +677,7 @@ static inline int c_evt_engine_unregister_handler(evt_engine* engine, evt_topic*
     bytemap*  map = topic->is_exact ? engine->exact_topic_hooks : engine->generic_topic_hooks;
 
     evt_hook* hook = NULL;
-    if (c_bytemap_get(map, topic->key, topic->key_len, (void**) &hook) != BYTEMAP_OK || !hook) {
+    if (c_bytemap_get(map, topic->key, topic->key_len, (char*) (&hook), NULL) != BYTEMAP_OK || !hook) {
         return EVT_RET_ERR_NOT_FOUND;
     }
 
@@ -697,7 +697,7 @@ static inline int c_evt_engine_unregister_handler(evt_engine* engine, evt_topic*
 
     // Drop the hook from the registry once its last handler is removed
     if (hook->n_callbacks == 0) {
-        c_bytemap_pop(map, topic->key, topic->key_len, NULL);
+        c_bytemap_pop(map, topic->key, topic->key_len, 0, NULL, NULL);
         c_evt_hook_free(hook);
     }
     return EVT_RET_OK;
